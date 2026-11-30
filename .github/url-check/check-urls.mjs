@@ -31,13 +31,13 @@ function checkProtectedDiff(base) {
     const status = changes[i++];
     const source = changes[i++];
     if (status.startsWith('R')) i++;
-    if (/^(math|incerto-wiki|normix)\//.test(source)) {
-      const url = listedUrls.get(source);
-      console.error(`FAIL ${status} ${source}${url ? ` (listed URL ${url})` : ''}`);
+    // Only files behind a listed URL matter; hashed asset renames in a republish pass.
+    if (listedUrls.has(source)) {
+      console.error(`FAIL ${status} ${source} (listed URL ${listedUrls.get(source)})`);
       process.exitCode = 1;
     }
   }
-  if (!process.exitCode) console.log('Protected paths passed the diff check.');
+  if (!process.exitCode) console.log('Listed URL files passed the diff check.');
 }
 
 async function checkUrl(base, path, cacheKey) {

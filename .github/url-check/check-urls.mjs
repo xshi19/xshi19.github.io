@@ -1,16 +1,26 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { readFileSync, statSync } from 'node:fs';
 
-const paths = readFileSync(new URL('./urls.txt', import.meta.url), 'utf8')
-  .split('\n')
-  .map(line => line.trim())
-  .filter(line => line && !line.startsWith('#'));
-if (!paths.length) throw new Error('Empty URL list');
+const root = new URL('../../', import.meta.url);
+const listFile = '.github/url-check/urls.txt';
+
+function readPaths(base) {
+  const baseHasList = base && execFileSync('git', [
+    'ls-tree', '--name-only', '--end-of-options', base, '--', listFile,
+  ], { encoding: 'utf8' }).trim();
+  const list = baseHasList
+    ? execFileSync('git', ['show', '--end-of-options', `${base}:${listFile}`], { encoding: 'utf8' })
+    : readFileSync(new URL(listFile, root), 'utf8');
+  const paths = list.split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('#'));
+  if (!paths.length) throw new Error('Empty URL list');
+  return paths;
+}
 
 function checkProtectedDiff(base) {
-  const protectedFiles = new Set(paths
-    .map(path => path.slice(1) + (path.endsWith('/') ? 'index.html' : ''))
-    .filter(file => /^(math|incerto-wiki|normix)\//.test(file)));
+  const listedUrls = new Map(readPaths(base).map(path => [
+    path.slice(1) + (path.endsWith('/') ? 'index.html' : ''), path,
+  ]));
   const changes = execFileSync('git', [
     'diff', '--name-status', '-M', '-z', '--diff-filter=DR',
     '--end-of-options', `${base}...HEAD`, '--',
@@ -21,18 +31,29 @@ function checkProtectedDiff(base) {
     const status = changes[i++];
     const source = changes[i++];
     if (status.startsWith('R')) i++;
-    if (protectedFiles.has(source)) {
-      console.error(`FAIL ${status} ${source}`);
+    if (/^(math|incerto-wiki|normix)\//.test(source)) {
+      const url = listedUrls.get(source);
+      console.error(`FAIL ${status} ${source}${url ? ` (listed URL ${url})` : ''}`);
       process.exitCode = 1;
     }
   }
-  if (!process.exitCode) console.log('Protected entry points passed the diff check.');
+  if (!process.exitCode) console.log('Protected paths passed the diff check.');
 }
 
-async function checkUrl(base, path) {
+async function checkUrl(base, path, cacheKey) {
   let status;
   try {
-    const response = await fetch(new URL(path, base), {
+    const url = new URL(path, base);
+    if (cacheKey) {
+      url.searchParams.set('url-check', cacheKey);
+    } else if (url.pathname.endsWith('/')) {
+      const index = `${url.pathname}index.html`;
+      if (!statSync(new URL(`.${index}`, root), { throwIfNoEntry: false })?.isFile()) {
+        console.error(`FAIL ${path} requires ${index}`);
+        return false;
+      }
+    }
+    const response = await fetch(url, {
       redirect: 'manual',
       signal: AbortSignal.timeout(15_000),
     });
@@ -46,11 +67,14 @@ async function checkUrl(base, path) {
 }
 
 async function checkUrls(base) {
+  const paths = readPaths();
+  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname);
+  const cacheKey = local ? null : randomUUID();
   let passed = 0;
   const concurrency = 6;
   for (let i = 0; i < paths.length; i += concurrency) {
     const batch = paths.slice(i, i + concurrency);
-    const results = await Promise.all(batch.map(path => checkUrl(base, path)));
+    const results = await Promise.all(batch.map(path => checkUrl(base, path, cacheKey)));
     passed += results.filter(Boolean).length;
   }
   console.log(`${passed}/${paths.length} URLs returned 200.`);

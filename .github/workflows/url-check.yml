@@ -1,0 +1,68 @@
+name: url-check
+
+on:
+  pull_request:
+  # workflow_run only fires from the default-branch copy of this file.
+  workflow_run:
+    workflows: ["pages-build-deployment"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      deployed_sha:
+        description: Commit SHA of the Pages deployment to check
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  url-check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check listed URL files for deletions and renames
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node .github/url-check/check-urls.mjs --protected-diff "$BASE_SHA"
+      - name: Check URLs in the local tree
+        run: |
+          base_url=http://127.0.0.1:4321
+          python3 -m http.server 4321 --bind 127.0.0.1 > "$RUNNER_TEMP/url-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid"' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-connrefused \
+            --output /dev/null "$base_url/"
+          node .github/url-check/check-urls.mjs "$base_url"
+
+  live-url-check:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'dynamic' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || inputs.deployed_sha }}
+      - name: Check deployed URLs
+        shell: bash
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/live-url-check.log"
+          result=1
+          for attempt in {1..5}; do
+            if node .github/url-check/check-urls.mjs https://xshi19.github.io | tee "$log"; then
+              result=0
+              break
+            fi
+            if (( attempt < 5 )); then sleep 30; fi
+          done
+          printf 'Deployed SHA `%s` — %s\n' "$(git rev-parse HEAD)" "$(tail -n 1 "$log")" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$result"

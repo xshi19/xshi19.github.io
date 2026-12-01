@@ -16,5 +16,6 @@ Homepage publishes may add or modify only files listed by the site build. Never 
 
 ## Checks
 
+- On PRs, `url-check` CI serves this tree and checks every URL in `.github/url-check/urls.txt`. It re-checks the live site after each successful Pages deployment.
 - For a homepage PR, run `git diff --name-only origin/main...HEAD -- math incerto-wiki normix` from this root. It must print nothing. A recursive comparison (`diff -r`) of each of those three directories with its counterpart in a clean checkout of main must also print nothing.
 - This repository has no npm scripts. Serve this staging tree locally on port 4321, then run `npm run check:urls -- http://127.0.0.1:4321` from the root of `xshi19/site`. After publish, run `npm run check:urls -- https://xshi19.github.io --live-only` from the same source repository.

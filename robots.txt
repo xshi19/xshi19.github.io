@@ -17,3 +17,4 @@ User-agent: *
 Allow: /
 
 Sitemap: https://xshi19.github.io/sitemap-index.xml
+Sitemap: https://xshi19.github.io/sitemap.xml

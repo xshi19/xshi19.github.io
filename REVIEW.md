@@ -40,6 +40,7 @@
 
 ## 3. PR 要贴哪些输出？怎样复核？还有什么查不到？
 
+- PR 列出这次改动所依赖、但任务没有指定的取值、假设和设计选择。如果没有，就写明没有。
 - 主页发布 PR 贴 `site` 的只读发布计划（`deploy:plan` 输出），逐项对照 PR 文件清单。只采用 `additions` 和 `modifications`，跳过 `deletions`。
 - 在本仓库根目录运行 `git diff --name-only origin/main...HEAD -- math incerto-wiki normix`，在 PR 中注明输出为空。
   再用 `diff -r` 将这三个目录逐个与最新 Pages `main` 干净副本中的同名目录比较。三次都应无输出。
